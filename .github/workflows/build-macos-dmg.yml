@@ -1,0 +1,29 @@
+name: Build macOS 15 DMG
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-macos-dmg:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repositori
+        uses: actions/checkout@v4
+
+      - name: Pasang Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Jalankan test & bangun file DMG
+        run: |
+          chmod +x installer/macos/build_dmg.sh
+          cargo test --workspace
+          ./installer/macos/build_dmg.sh
+
+      - name: Unggah artefak DMG siap unduh
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArsipSync-macOS-15-DMG
+          path: dist/*.dmg

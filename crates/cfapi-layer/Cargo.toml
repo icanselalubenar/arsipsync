@@ -1,0 +1,25 @@
+[package]
+name = "arsipsync-cfapi-layer"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "cfapi-spike"
+path = "src/bin/cfapi_spike.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+arsipsync-common = { path = "../common" }
+clap = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Storage_CloudFilters",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+] }

@@ -1,0 +1,27 @@
+# Contoh konfigurasi server ArsipSync (salin ke /etc/arsipsync/server.toml)
+# Rahasia JWT TIDAK ditulis di sini; setel melalui env ARSIPSYNC_JWT_SECRET.
+
+listen_addr = "127.0.0.1:8080"
+database_path = "/var/lib/arsipsync/arsipsync.db"
+blob_dir = "/var/lib/arsipsync/blobs"
+temp_upload_dir = "/var/lib/arsipsync/tmp"
+log_dir = "/var/lib/arsipsync/logs"
+
+# Batas ukuran file maksimal (default D9: 2 GiB)
+max_file_size_bytes = 2147483648
+max_active_uploads_per_user = 16
+
+[retention]
+trash_days = 30
+max_versions_per_file = 10
+max_version_days = 90
+orphan_upload_hours = 24
+
+[audit]
+# D10: false secara default agar pembacaan otomatis Windows tidak membanjiri audit log
+log_reads = false
+
+[security]
+access_token_ttl_secs = 900
+max_login_attempts = 5
+login_lockout_secs = 300

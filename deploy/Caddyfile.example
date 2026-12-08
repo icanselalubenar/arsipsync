@@ -1,0 +1,12 @@
+# Contoh Caddyfile untuk subdomain khusus ArsipSync (HTTPS otomatis Let's Encrypt)
+# Tidak mengganggu situs company profile di domain utama.
+
+arsip.domainasosiasi.org {
+    encode zstd gzip
+
+    reverse_proxy 127.0.0.1:8080 {
+        # Pastikan stream SSE (/api/v1/events) tidak di-buffer
+        flush_interval -1
+        header_up X-Real-IP {remote_host}
+    }
+}

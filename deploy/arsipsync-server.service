@@ -1,0 +1,27 @@
+[Unit]
+Description=ArsipSync Cloud Archive Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=arsipsync
+Group=arsipsync
+EnvironmentFile=/etc/arsipsync/env
+Environment=RUST_LOG=info
+ExecStart=/usr/local/bin/arsipsync-server --config /etc/arsipsync/server.toml
+Restart=always
+RestartSec=5
+
+# Batas sumber daya agar tidak mengganggu web company profile di VPS yang sama (Bagian 7 & 15)
+MemoryMax=512M
+TasksMax=128
+
+# Hardening dasar systemd
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/arsipsync
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,82 @@
+name: Build All Installers (Windows EXE, macOS DMG, Linux Server)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows-exe:
+    name: Windows 10/11 Installer (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repositori
+        uses: actions/checkout@v4
+
+      - name: Pasang Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release arsipsync-client.exe & cfapi-spike.exe
+        run: cargo build --release -p arsipsync-client -p arsipsync-cfapi-layer
+
+      - name: Pasang Inno Setup & kompilasi installer .exe
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\arsipsync.iss
+
+      - name: Unggah installer Windows (.exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArsipSync-Windows-Installer
+          path: |
+            installer/Output/*.exe
+            target/release/cfapi-spike.exe
+
+  build-macos-dmg:
+    name: macOS 15 Installer (.dmg)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repositori
+        uses: actions/checkout@v4
+
+      - name: Pasang Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Jalankan test & buat .dmg
+        run: |
+          chmod +x installer/macos/build_dmg.sh
+          cargo test --workspace
+          ./installer/macos/build_dmg.sh
+
+      - name: Unggah installer macOS (.dmg)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArsipSync-macOS-15-DMG
+          path: dist/*.dmg
+
+  build-linux-server:
+    name: Ubuntu VPS Server & CLI Admin
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositori
+        uses: actions/checkout@v4
+
+      - name: Pasang Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Jalankan test & build release server + admin-cli
+        run: |
+          cargo test --workspace
+          cargo build --release -p arsipsync-server -p arsipsync-admin
+          mkdir -p dist/linux-server
+          cp target/release/arsipsync-server target/release/arsipsync-admin dist/linux-server/
+          cp -r deploy dist/linux-server/
+          tar -czf dist/arsipsync-server-linux-x86_64.tar.gz -C dist/linux-server .
+
+      - name: Unggah paket server Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArsipSync-Linux-Server
+          path: dist/arsipsync-server-linux-x86_64.tar.gz

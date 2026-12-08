@@ -1,0 +1,28 @@
+# Hasil build Rust
+/target/
+**/*.rs.bk
+
+# Database lokal dan data uji
+*.db
+*.db-shm
+*.db-wal
+/data/
+
+# File konfigurasi rahasia (jangan pernah commit rahasia atau password!)
+.env
+.env.*
+server.toml
+config.toml
+*.key
+*.pem
+
+# Log dan file sementara
+*.log
+/logs/
+/installer/Output/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
