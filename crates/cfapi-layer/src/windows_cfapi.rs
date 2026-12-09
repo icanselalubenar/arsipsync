@@ -436,7 +436,7 @@ unsafe extern "system" fn on_notify_rename(
     }
 }
 
-unsafe fn pcwstr_to_string(ptr: PWSTR) -> String {
+unsafe fn pcwstr_to_string(ptr: PCWSTR) -> String {
     if ptr.is_null() {
         return String::new();
     }

@@ -148,9 +148,9 @@ pub fn spawn_windows_tray(
                 DispatchMessageW(&msg);
 
                 while let Ok(ev) = menu_rx.try_recv() {
-                    if ev.id == item_open.id() {
+                    if ev.id() == item_open.id() {
                         open_sync_folder(&sync_root);
-                    } else if ev.id == item_pause.id() {
+                    } else if ev.id() == item_pause.id() {
                         let prev = paused.fetch_xor(true, Ordering::SeqCst);
                         let now_paused = !prev;
                         activity.push(if now_paused {
@@ -158,12 +158,12 @@ pub fn spawn_windows_tray(
                         } else {
                             "Sinkronisasi dilanjutkan oleh pengguna.".into()
                         });
-                    } else if ev.id == item_activity.id() {
+                    } else if ev.id() == item_activity.id() {
                         show_user_notification(
                             "Aktivitas Terbaru ArsipSync",
                             &activity.format_recent(),
                         );
-                    } else if ev.id == item_quit.id() {
+                    } else if ev.id() == item_quit.id() {
                         if let Some(tx) = shutdown_opt.take() {
                             let _ = tx.send(());
                         }
@@ -222,9 +222,9 @@ pub fn run_macos_menubar_loop(
         );
 
         while let Ok(ev) = menu_rx.try_recv() {
-            if ev.id == item_open.id() {
+            if ev.id() == item_open.id() {
                 open_sync_folder(&sync_root);
-            } else if ev.id == item_pause.id() {
+            } else if ev.id() == item_pause.id() {
                 let prev = paused.fetch_xor(true, Ordering::SeqCst);
                 let now_paused = !prev;
                 let msg = if now_paused {
@@ -234,9 +234,9 @@ pub fn run_macos_menubar_loop(
                 };
                 activity.push(msg.into());
                 show_user_notification("ArsipSync", msg);
-            } else if ev.id == item_activity.id() {
+            } else if ev.id() == item_activity.id() {
                 show_user_notification("Aktivitas Terbaru ArsipSync", &activity.format_recent());
-            } else if ev.id == item_quit.id() {
+            } else if ev.id() == item_quit.id() {
                 if let Some(tx) = shutdown_opt.take() {
                     let _ = tx.send(());
                 }
