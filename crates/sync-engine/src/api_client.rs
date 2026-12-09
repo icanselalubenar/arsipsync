@@ -546,7 +546,7 @@ impl ApiClient {
     async fn with_auth_retry<F, Fut>(&self, make_req: F) -> Result<reqwest::Response>
     where
         F: Fn() -> Fut,
-        Fut: std::future::Future<Output = Result<reqwest::Response, reqwest::Error>>,
+        Fut: std::future::Future<Output = Result<reqwest::Response>>,
     {
         let mut delay_ms = 500u64;
         for attempt in 0..4 {
@@ -569,7 +569,7 @@ impl ApiClient {
                     tokio::time::sleep(Duration::from_millis(delay_ms + jitter)).await;
                     delay_ms *= 2;
                 }
-                Err(err) => return Err(err.into()),
+                Err(err) => return Err(err),
             }
         }
         bail!("permintaan gagal setelah beberapa kali percobaan")

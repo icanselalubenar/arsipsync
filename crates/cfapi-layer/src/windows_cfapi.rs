@@ -11,7 +11,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::Arc;
 use uuid::Uuid;
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, STATUS_SUCCESS};
 use windows::Win32::Storage::CloudFilters::{
     CfConnectSyncRoot, CfCreatePlaceholders, CfDehydratePlaceholder, CfDisconnectSyncRoot,
@@ -22,11 +22,11 @@ use windows::Win32::Storage::CloudFilters::{
     CF_CALLBACK_TYPE_NOTIFY_RENAME, CF_CONNECTION_KEY, CF_CONNECT_FLAG_REQUIRE_FULL_FILE_PATH,
     CF_CONNECT_FLAG_REQUIRE_PROCESS_INFO, CF_CREATE_FLAG_NONE, CF_DEHYDRATE_FLAG_NONE,
     CF_FS_METADATA, CF_HYDRATE_FLAG_NONE, CF_HYDRATION_POLICY,
-    CF_HYDRATION_POLICY_MODIFIER_NONE, CF_HYDRATION_POLICY_PRIMARY_FULL, CF_OPERATION_INFO,
-    CF_OPERATION_PARAMETERS, CF_OPERATION_PARAMETERS_0, CF_OPERATION_TRANSFER_DATA_FLAG_NONE,
+    CF_HYDRATION_POLICY_MODIFIER_NONE, CF_HYDRATION_POLICY_FULL, CF_OPERATION_INFO,
+    CF_OPERATION_PARAMETERS, CF_OPERATION_TRANSFER_DATA_FLAG_NONE,
     CF_OPERATION_TYPE_TRANSFER_DATA, CF_PIN_STATE_PINNED, CF_PIN_STATE_UNPINNED,
     CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC, CF_PLACEHOLDER_CREATE_INFO, CF_POPULATION_POLICY,
-    CF_POPULATION_POLICY_MODIFIER_NONE, CF_POPULATION_POLICY_PRIMARY_FULL,
+    CF_POPULATION_POLICY_MODIFIER_NONE, CF_POPULATION_POLICY_FULL,
     CF_REGISTER_FLAG_UPDATE, CF_SET_PIN_FLAG_RECURSE, CF_SYNC_POLICIES, CF_SYNC_REGISTRATION,
     CF_UPDATE_FLAG_DEHYDRATE, CF_UPDATE_FLAG_MARK_IN_SYNC,
 };
@@ -118,11 +118,11 @@ pub fn register_and_connect<H: CloudFilesHandler>(
     let policies = CF_SYNC_POLICIES {
         StructSize: std::mem::size_of::<CF_SYNC_POLICIES>() as u32,
         Hydration: CF_HYDRATION_POLICY {
-            Primary: CF_HYDRATION_POLICY_PRIMARY_FULL,
+            Primary: CF_HYDRATION_POLICY_FULL,
             Modifier: CF_HYDRATION_POLICY_MODIFIER_NONE,
         },
         Population: CF_POPULATION_POLICY {
-            Primary: CF_POPULATION_POLICY_PRIMARY_FULL,
+            Primary: CF_POPULATION_POLICY_FULL,
             Modifier: CF_POPULATION_POLICY_MODIFIER_NONE,
         },
         ..Default::default()
@@ -237,10 +237,9 @@ impl WindowsSyncRootHandle {
         unsafe {
             CfCreatePlaceholders(
                 PCWSTR(root_wide.as_ptr()),
-                entries.as_mut_ptr(),
-                entries.len() as u32,
+                &mut entries,
                 CF_CREATE_FLAG_NONE,
-                Some(&mut processed),
+                Some(&mut processed as *mut u32),
             )
             .context("CfCreatePlaceholders gagal")?;
         }
@@ -374,19 +373,13 @@ unsafe extern "system" fn on_fetch_data(
                 TransferKey: info.TransferKey,
                 ..Default::default()
             };
-            let mut op_params = CF_OPERATION_PARAMETERS {
-                ParamSize: std::mem::size_of::<CF_OPERATION_PARAMETERS>() as u32,
-                Anonymous: CF_OPERATION_PARAMETERS_0 {
-                    TransferData:
-                        windows::Win32::Storage::CloudFilters::CF_OPERATION_PARAMETERS_0_0 {
-                            Flags: CF_OPERATION_TRANSFER_DATA_FLAG_NONE,
-                            CompletionStatus: STATUS_SUCCESS,
-                            Buffer: data.as_ptr() as *const _,
-                            Offset: offset as i64,
-                            Length: data.len() as i64,
-                        },
-                },
-            };
+            let mut op_params = CF_OPERATION_PARAMETERS::default();
+            op_params.ParamSize = std::mem::size_of::<CF_OPERATION_PARAMETERS>() as u32;
+            op_params.Anonymous.TransferData.Flags = CF_OPERATION_TRANSFER_DATA_FLAG_NONE;
+            op_params.Anonymous.TransferData.CompletionStatus = STATUS_SUCCESS;
+            op_params.Anonymous.TransferData.Buffer = data.as_ptr() as *const _;
+            op_params.Anonymous.TransferData.Offset = offset as i64;
+            op_params.Anonymous.TransferData.Length = data.len() as i64;
             if let Err(err) = CfExecute(&op_info, &mut op_params) {
                 tracing::error!("CfExecute TRANSFER_DATA gagal: {err:?}");
             }
@@ -422,7 +415,7 @@ unsafe extern "system" fn on_notify_delete(
     let info = &*callback_info;
     let ctx = &*(info.CallbackContext as *const CallbackContext);
     if !info.NormalizedPath.is_null() {
-        let path_str = pwstr_to_string(info.NormalizedPath);
+        let path_str = pcwstr_to_string(info.NormalizedPath);
         if let Err(err) = ctx.handler.on_delete(&path_str) {
             tracing::error!("NOTIFY_DELETE handler gagal untuk {path_str}: {err:?}");
         }
@@ -436,14 +429,14 @@ unsafe extern "system" fn on_notify_rename(
     let info = &*callback_info;
     let params = &*callback_params;
     let ctx = &*(info.CallbackContext as *const CallbackContext);
-    let old_path = pwstr_to_string(info.NormalizedPath);
-    let new_path = pwstr_to_string(params.Anonymous.Rename.TargetPath);
+    let old_path = pcwstr_to_string(info.NormalizedPath);
+    let new_path = pcwstr_to_string(params.Anonymous.Rename.TargetPath);
     if let Err(err) = ctx.handler.on_rename(&old_path, &new_path) {
         tracing::error!("NOTIFY_RENAME handler gagal ({old_path} -> {new_path}): {err:?}");
     }
 }
 
-unsafe fn pwstr_to_string(ptr: PWSTR) -> String {
+unsafe fn pcwstr_to_string(ptr: PWSTR) -> String {
     if ptr.is_null() {
         return String::new();
     }

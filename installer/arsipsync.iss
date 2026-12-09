@@ -19,7 +19,7 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Languages]
-Name: "indonesian"; MessagesFile: "compiler:Languages\Indonesian.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "..\target\release\arsipsync-client.exe"; DestDir: "{app}"; Flags: ignoreversion

@@ -86,7 +86,7 @@ pub struct UserSummary {
 // Node (Folder & File) serta Change Feed
 // ============================================================================
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeMetadata {
     pub id: Uuid,
     pub parent_id: Option<Uuid>,
