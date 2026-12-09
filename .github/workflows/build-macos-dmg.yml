@@ -1,4 +1,4 @@
-name: Build macOS 15 DMG
+name: Build macOS Universal DMG
 
 on:
   workflow_dispatch:
@@ -13,10 +13,12 @@ jobs:
       - name: Checkout repositori
         uses: actions/checkout@v4
 
-      - name: Pasang Rust stable
+      - name: Pasang Rust stable (target Intel x86_64 + Apple Silicon arm64)
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
 
-      - name: Jalankan test & bangun file DMG
+      - name: Jalankan test & bangun file DMG Universal
         run: |
           chmod +x installer/macos/build_dmg.sh
           cargo test --workspace
@@ -25,5 +27,5 @@ jobs:
       - name: Unggah artefak DMG siap unduh
         uses: actions/upload-artifact@v4
         with:
-          name: ArsipSync-macOS-15-DMG
+          name: ArsipSync-macOS-Universal-DMG
           path: dist/*.dmg
