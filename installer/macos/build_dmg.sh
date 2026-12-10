@@ -34,6 +34,17 @@ chmod +x "${APP_BUNDLE}/Contents/MacOS/arsipsync-client"
 lipo -info "${APP_BUNDLE}/Contents/MacOS/arsipsync-client"
 cp "${ROOT_DIR}/installer/macos/Info.plist" "${APP_BUNDLE}/Contents/Info.plist"
 
+# Buat AppIcon.icns resolusi lengkap dari AppIcon.png memakai utilitas bawaan macOS (sips + iconutil)
+ICONSET_DIR="${STAGING_DIR}/AppIcon.iconset"
+mkdir -p "${ICONSET_DIR}"
+for sz in 16 32 128 256 512; do
+  sips -z "${sz}" "${sz}" "${ROOT_DIR}/installer/macos/AppIcon.png" --out "${ICONSET_DIR}/icon_${sz}x${sz}.png" >/dev/null
+  sz2=$((sz * 2))
+  sips -z "${sz2}" "${sz2}" "${ROOT_DIR}/installer/macos/AppIcon.png" --out "${ICONSET_DIR}/icon_${sz}x${sz}@2x.png" >/dev/null
+done
+iconutil -c icns "${ICONSET_DIR}" -o "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
+rm -rf "${ICONSET_DIR}"
+
 # Ad-hoc code sign agar macOS mengizinkan eksekusi lokal dengan lancar
 codesign --force --deep --sign - "${APP_BUNDLE}"
 

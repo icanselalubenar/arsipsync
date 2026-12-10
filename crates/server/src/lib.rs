@@ -26,6 +26,7 @@ pub struct AppState {
     pub storage: BlobStorage,
     pub config: Arc<ServerConfig>,
     pub jwt_secret: Arc<String>,
+    pub invite_code: Option<Arc<String>>,
     pub login_limiter: Arc<LoginRateLimiter>,
     /// Broadcast channel kursor `seq` baru untuk push SSE (`/api/v1/events`).
     pub change_tx: broadcast::Sender<i64>,
@@ -62,12 +63,18 @@ pub async fn build_state(config: ServerConfig, jwt_secret: String) -> Result<App
         config.security.login_lockout_secs,
     );
     let (change_tx, _) = broadcast::channel(1024);
+    let invite_code = std::env::var("ARSIPSYNC_INVITE_CODE")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(Arc::new);
 
     Ok(AppState {
         db,
         storage,
         config: Arc::new(config),
         jwt_secret: Arc::new(jwt_secret),
+        invite_code,
         login_limiter: Arc::new(login_limiter),
         change_tx,
     })

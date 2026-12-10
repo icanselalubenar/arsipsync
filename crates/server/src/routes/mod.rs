@@ -31,6 +31,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/health", get(health))
         // Autentikasi
         .route("/auth/login", post(auth::login))
+        .route("/auth/register", post(auth::register_staff))
         .route("/auth/refresh", post(auth::refresh))
         .route("/auth/logout", post(auth::logout))
         // Node & Change Feed & SSE

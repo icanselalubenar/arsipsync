@@ -97,10 +97,23 @@ pub fn show_user_notification(title: &str, message: &str) {
     }
 }
 
+/// Menghapus token login di Keychain/Credential Manager dan konfigurasi lokal (Logout).
+#[cfg(any(windows, target_os = "macos"))]
+fn perform_logout(username: &str, cfg_path: &PathBuf) {
+    let _ = crate::credentials::delete_refresh_token(username);
+    let _ = std::fs::remove_file(cfg_path);
+    show_user_notification(
+        "Keluar Akun ArsipSync",
+        "Anda telah keluar akun. Buka kembali ArsipSync untuk masuk dengan akun lain.",
+    );
+}
+
 /// Menjalankan thread system tray Windows (`tray-icon`) dengan menu Bahasa Indonesia.
 #[cfg(windows)]
 pub fn spawn_windows_tray(
     sync_root: PathBuf,
+    username: String,
+    cfg_path: PathBuf,
     paused: Arc<AtomicBool>,
     activity: ActivityLog,
     shutdown_tx: tokio::sync::oneshot::Sender<()>,
@@ -116,15 +129,18 @@ pub fn spawn_windows_tray(
         let item_open = MenuItem::new("Buka folder ArsipSync", true, None);
         let item_pause = MenuItem::new("Jeda / Lanjutkan sinkronisasi", true, None);
         let item_activity = MenuItem::new("Lihat aktivitas terbaru & error", true, None);
+        let item_logout = MenuItem::new("Keluar Akun (Logout)", true, None);
         let item_quit = MenuItem::new("Keluar", true, None);
 
         let _ = menu.append(&item_open);
         let _ = menu.append(&item_pause);
         let _ = menu.append(&item_activity);
+        let _ = menu.append(&item_logout);
         let _ = menu.append(&item_quit);
 
-        let rgba: Vec<u8> = [29, 78, 216, 255].repeat(16 * 16);
-        let Ok(icon) = Icon::from_rgba(rgba, 16, 16) else {
+        // Ikon putih transparan tanpa background (44x44 RGBA) untuk System Tray Windows
+        let rgba = include_bytes!("../assets/tray_windows.rgba").to_vec();
+        let Ok(icon) = Icon::from_rgba(rgba, 44, 44) else {
             return;
         };
 
@@ -163,6 +179,12 @@ pub fn spawn_windows_tray(
                             "Aktivitas Terbaru ArsipSync",
                             &activity.format_recent(),
                         );
+                    } else if ev.id() == item_logout.id() {
+                        perform_logout(&username, &cfg_path);
+                        if let Some(tx) = shutdown_opt.take() {
+                            let _ = tx.send(());
+                        }
+                        return;
                     } else if ev.id() == item_quit.id() {
                         if let Some(tx) = shutdown_opt.take() {
                             let _ = tx.send(());
@@ -180,6 +202,8 @@ pub fn spawn_windows_tray(
 #[cfg(target_os = "macos")]
 pub fn run_macos_menubar_loop(
     sync_root: PathBuf,
+    username: String,
+    cfg_path: PathBuf,
     paused: Arc<AtomicBool>,
     activity: ActivityLog,
     shutdown_tx: tokio::sync::oneshot::Sender<()>,
@@ -196,20 +220,24 @@ pub fn run_macos_menubar_loop(
     let item_open = MenuItem::new("Buka folder ArsipSync di Finder", true, None);
     let item_pause = MenuItem::new("Jeda / Lanjutkan sinkronisasi", true, None);
     let item_activity = MenuItem::new("Lihat aktivitas terbaru & error", true, None);
+    let item_logout = MenuItem::new("Keluar Akun (Logout)", true, None);
     let item_quit = MenuItem::new("Keluar", true, None);
 
     let _ = menu.append(&item_open);
     let _ = menu.append(&item_pause);
     let _ = menu.append(&item_activity);
+    let _ = menu.append(&item_logout);
     let _ = menu.append(&item_quit);
 
-    let rgba: Vec<u8> = [29, 78, 216, 255].repeat(16 * 16);
-    let icon = Icon::from_rgba(rgba, 16, 16).expect("gagal membuat ikon menu bar");
+    // Ikon hitam transparan tanpa background (44x44 RGBA) + template mode agar serasi di Menu Bar macOS
+    let rgba = include_bytes!("../assets/tray_macos.rgba").to_vec();
+    let icon = Icon::from_rgba(rgba, 44, 44).expect("gagal membuat ikon menu bar");
 
     let _tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_tooltip(status_tooltip_id(SyncStatus::Synced))
         .with_icon(icon)
+        .with_icon_as_template(true)
         .build()
         .expect("gagal membuat ikon menu bar macOS");
 
@@ -236,6 +264,12 @@ pub fn run_macos_menubar_loop(
                 show_user_notification("ArsipSync", msg);
             } else if ev.id() == item_activity.id() {
                 show_user_notification("Aktivitas Terbaru ArsipSync", &activity.format_recent());
+            } else if ev.id() == item_logout.id() {
+                perform_logout(&username, &cfg_path);
+                if let Some(tx) = shutdown_opt.take() {
+                    let _ = tx.send(());
+                }
+                *control_flow = ControlFlow::Exit;
             } else if ev.id() == item_quit.id() {
                 if let Some(tx) = shutdown_opt.take() {
                     let _ = tx.send(());

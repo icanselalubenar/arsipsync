@@ -12,6 +12,7 @@ use arsipsync_cfapi_layer::{
 };
 use arsipsync_client::config::ClientConfig;
 use arsipsync_client::credentials::{load_refresh_token, save_refresh_token};
+use arsipsync_client::gui_login::run_interactive_gui_login;
 use arsipsync_client::startup::{acquire_single_instance_lock, set_auto_start};
 use arsipsync_client::tray::{show_user_notification, status_tooltip_id, ActivityLog};
 use arsipsync_client::watcher::{start_watcher, LocalFsEvent, SelfChangeTracker};
@@ -397,7 +398,9 @@ async fn run_sync_loop(
 
 fn main() -> Result<()> {
     let _log_guard = init_logging()?;
-    let cli = Cli::parse();
+    // Abaikan argumen internal `-psn_*` yang kadang diteruskan Finder macOS saat klik dua kali .app
+    let filtered_args = std::env::args().filter(|a| !a.starts_with("-psn_"));
+    let cli = Cli::parse_from(filtered_args);
     let cfg_path = ClientConfig::default_config_path();
 
     match cli.command.unwrap_or(ClientCommand::Run) {
@@ -469,16 +472,39 @@ fn main() -> Result<()> {
                 return Ok(());
             }
 
-            let cfg = ClientConfig::load(&cfg_path)?;
+            // Plug-and-play: jika belum ada config.toml ATAU token belum tersimpan di Keychain/Credential Manager,
+            // tampilkan popup login / pendaftaran otomatis (Kode Undangan Kantor) tanpa perlu Terminal.
+            let cfg = match ClientConfig::load(&cfg_path) {
+                Ok(existing) if load_refresh_token(&existing.username).is_ok() => existing,
+                Ok(existing) => {
+                    let Some(new_cfg) = run_interactive_gui_login(
+                        &cfg_path,
+                        Some(&existing.server_url),
+                        Some(&existing.username),
+                    )? else {
+                        return Ok(());
+                    };
+                    new_cfg
+                }
+                Err(_) => {
+                    let Some(new_cfg) = run_interactive_gui_login(&cfg_path, None, None)? else {
+                        return Ok(());
+                    };
+                    new_cfg
+                }
+            };
+
             let paused = Arc::new(AtomicBool::new(false));
             let activity = ActivityLog::default();
             let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
 
-            // Di macOS 15, AppKit mewajibkan event loop Menu Bar berjalan di main thread,
+            // Di macOS, AppKit mewajibkan event loop Menu Bar berjalan di main thread,
             // sehingga Tokio sync runtime dijalankan di background thread.
             #[cfg(target_os = "macos")]
             {
                 let sync_root = cfg.sync_root_path.clone();
+                let username = cfg.username.clone();
+                let cfg_path_tray = cfg_path.clone();
                 let paused_bg = paused.clone();
                 let activity_bg = activity.clone();
                 std::thread::spawn(move || {
@@ -492,6 +518,8 @@ fn main() -> Result<()> {
                 });
                 arsipsync_client::tray::run_macos_menubar_loop(
                     sync_root,
+                    username,
+                    cfg_path_tray,
                     paused,
                     activity,
                     shutdown_tx,
@@ -505,6 +533,8 @@ fn main() -> Result<()> {
                 #[cfg(windows)]
                 arsipsync_client::tray::spawn_windows_tray(
                     cfg.sync_root_path.clone(),
+                    cfg.username.clone(),
+                    cfg_path.clone(),
                     paused.clone(),
                     activity.clone(),
                     shutdown_tx,

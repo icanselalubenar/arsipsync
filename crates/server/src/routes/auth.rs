@@ -2,12 +2,14 @@
 
 use crate::audit::{record_audit_pool, record_audit_tx, AuditEvent};
 use crate::auth::{
-    create_access_token, generate_refresh_token, hash_refresh_token, verify_password, AuthUser,
+    create_access_token, generate_refresh_token, hash_password, hash_refresh_token,
+    verify_password, AuthUser,
 };
 use crate::error::AppError;
 use crate::AppState;
 use arsipsync_common::protocol::{
-    LoginRequest, LoginResponse, LogoutRequest, RefreshRequest, RefreshResponse, UserRole,
+    LoginRequest, LoginResponse, LogoutRequest, RefreshRequest, RefreshResponse,
+    RegisterStaffRequest, UserRole,
     UserSummary,
 };
 use axum::extract::State;
@@ -288,4 +290,153 @@ pub async fn logout(
     tx.commit().await?;
 
     Ok(Json(serde_json::json!({ "status": "logged_out" })))
+}
+
+
+/// `POST /api/v1/auth/register` — Pendaftaran mandiri akun `staff` memakai Kode Undangan Kantor.
+pub async fn register_staff(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<RegisterStaffRequest>,
+) -> Result<Json<LoginResponse>, AppError> {
+    let ip = ip_from_headers(&headers);
+    let ip_key = ip.as_ref().map(|v| format!("reg_ip:{v}"));
+    if let Some(ref k) = ip_key {
+        state.login_limiter.check_allowed(k)?;
+    }
+
+    let Some(expected_code) = state.invite_code.as_deref() else {
+        return Err(AppError::Forbidden(
+            "pendaftaran mandiri belum diaktifkan di server (setel ARSIPSYNC_INVITE_CODE)".into(),
+        ));
+    };
+
+    if req.invite_code.trim() != expected_code.as_str() {
+        if let Some(ref k) = ip_key {
+            state.login_limiter.record_failure(k);
+        }
+        return Err(AppError::Unauthorized(
+            "kode undangan kantor salah".into(),
+        ));
+    }
+
+    let username = req.username.trim().to_string();
+    if username.len() < 3
+        || username.len() > 32
+        || !username
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return Err(AppError::BadRequest(
+            "username harus 3-32 karakter (huruf, angka, titik, garis bawah, atau tanda hubung)"
+                .into(),
+        ));
+    }
+    if req.password.len() < 8 {
+        return Err(AppError::BadRequest(
+            "kata sandi minimal 8 karakter".into(),
+        ));
+    }
+
+    let existing: Option<(String,)> =
+        sqlx::query_as("SELECT id FROM users WHERE LOWER(username) = LOWER(?)")
+            .bind(&username)
+            .fetch_optional(&state.db)
+            .await?;
+    if existing.is_some() {
+        return Err(AppError::Conflict(
+            "username sudah terdaftar; kosongkan Kode Undangan untuk masuk dengan akun Anda".into(),
+        ));
+    }
+
+    if let Some(ref k) = ip_key {
+        state.login_limiter.clear(k);
+    }
+
+    let display_name = if req.display_name.trim().is_empty() {
+        username.clone()
+    } else {
+        req.display_name.trim().to_string()
+    };
+    let password_hash = hash_password(&req.password)?;
+    let user_id = Uuid::new_v4();
+    let device_id = Uuid::new_v4();
+    let refresh_token = generate_refresh_token();
+    let refresh_hash = hash_refresh_token(&refresh_token);
+    let now = Utc::now();
+    let now_str = now.to_rfc3339();
+    let device_name = if req.device_name.trim().is_empty() {
+        "Perangkat Staff".to_string()
+    } else {
+        req.device_name.trim().to_string()
+    };
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "INSERT INTO users (id, username, display_name, password_hash, role, is_active, created_at)
+         VALUES (?, ?, ?, ?, 'staff', 1, ?)",
+    )
+    .bind(user_id.to_string())
+    .bind(&username)
+    .bind(&display_name)
+    .bind(&password_hash)
+    .bind(&now_str)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO devices (id, user_id, name, refresh_token_hash, last_seen_at, last_ip)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(device_id.to_string())
+    .bind(user_id.to_string())
+    .bind(&device_name)
+    .bind(&refresh_hash)
+    .bind(&now_str)
+    .bind(&ip)
+    .execute(&mut *tx)
+    .await?;
+
+    record_audit_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: Some(user_id),
+            device_id: Some(device_id),
+            ip: ip.as_deref(),
+            action: "register_staff",
+            node_id: None,
+            path: None,
+            version: None,
+            size: None,
+            result: "success",
+            detail: Some(&device_name),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    let ttl = state.config.security.access_token_ttl_secs;
+    let access_token = create_access_token(
+        user_id,
+        device_id,
+        &username,
+        UserRole::Staff,
+        &state.jwt_secret,
+        ttl,
+    )?;
+
+    Ok(Json(LoginResponse {
+        access_token,
+        refresh_token,
+        expires_in_secs: ttl,
+        user: UserSummary {
+            id: user_id,
+            username,
+            display_name,
+            role: UserRole::Staff,
+            is_active: true,
+            created_at: now,
+        },
+        device_id,
+    }))
 }

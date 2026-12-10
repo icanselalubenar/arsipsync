@@ -14,6 +14,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=Output
 OutputBaseFilename=ArsipSync-Setup-1.0.0
+SetupIconFile=windows\arsipsync.ico
+UninstallDisplayIcon={app}\arsipsync.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -23,9 +25,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "..\target\release\arsipsync-client.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "windows\arsipsync.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\ArsipSync"; Filename: "{app}\arsipsync-client.exe"
+Name: "{group}\ArsipSync"; Filename: "{app}\arsipsync-client.exe"; IconFilename: "{app}\arsipsync.ico"
+Name: "{userdesktop}\ArsipSync"; Filename: "{app}\arsipsync-client.exe"; IconFilename: "{app}\arsipsync.ico"
 Name: "{group}\Uninstall ArsipSync"; Filename: "{uninstallexe}"
 
 [Registry]

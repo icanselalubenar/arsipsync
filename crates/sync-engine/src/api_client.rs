@@ -7,7 +7,7 @@ use crate::state_db::{ResumableUploadRecord, StateDb};
 use anyhow::{bail, Context, Result};
 use arsipsync_common::protocol::{
     ChangesResponse, CommitUploadRequest, CommitUploadResponse, CreateNodeRequest,
-    InitUploadRequest, InitUploadResponse, LoginRequest, LoginResponse, NodeMetadata,
+    InitUploadRequest, InitUploadResponse, LoginRequest, RegisterStaffRequest, LoginResponse, NodeMetadata,
     PatchNodeRequest, RefreshRequest, RefreshResponse, UploadChunkResponse, DEFAULT_CHUNK_SIZE,
 };
 use bytes::Bytes;
@@ -108,7 +108,48 @@ impl ApiClient {
             .context("gagal menghubungi server saat login")?;
 
         if !resp.status().is_success() {
-            bail!("login gagal ({})", resp.status());
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            bail!("login gagal ({status}): {body}");
+        }
+
+        let data: LoginResponse = resp.json().await?;
+        self.set_tokens(TokenPair {
+            access_token: data.access_token.clone(),
+            refresh_token: data.refresh_token.clone(),
+        })
+        .await;
+        Ok(data)
+    }
+
+    /// Mendaftar otomatis sebagai `staff` menggunakan Kode Undangan Kantor dan langsung masuk.
+    pub async fn register_staff(
+        &self,
+        username: &str,
+        display_name: &str,
+        password: &str,
+        invite_code: &str,
+        device_name: &str,
+    ) -> Result<LoginResponse> {
+        let url = format!("{}/api/v1/auth/register", self.base_url);
+        let resp = self
+            .http
+            .post(&url)
+            .json(&RegisterStaffRequest {
+                username: username.to_string(),
+                display_name: display_name.to_string(),
+                password: password.to_string(),
+                invite_code: invite_code.to_string(),
+                device_name: device_name.to_string(),
+            })
+            .send()
+            .await
+            .context("gagal menghubungi server saat mendaftar")?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            bail!("pendaftaran gagal ({status}): {body}");
         }
 
         let data: LoginResponse = resp.json().await?;
