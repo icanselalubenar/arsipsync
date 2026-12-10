@@ -55,7 +55,7 @@ pub fn start_watcher(
     self_tracker: SelfChangeTracker,
     tx: mpsc::UnboundedSender<LocalFsEvent>,
 ) -> Result<RecommendedWatcher> {
-    let root_for_cb = sync_root.clone();
+    let root_for_cb = std::fs::canonicalize(&sync_root).unwrap_or_else(|_| sync_root.clone());
     let mut watcher = RecommendedWatcher::new(
         move |res: notify::Result<Event>| {
             let Ok(event) = res else { return };
@@ -141,7 +141,14 @@ pub fn start_watcher(
 }
 
 fn relative_clean(root: &Path, full: &Path) -> Option<String> {
-    let rel = full.strip_prefix(root).ok()?;
+    let rel_buf = if let Ok(r) = full.strip_prefix(root) {
+        r.to_path_buf()
+    } else if let Ok(canon) = std::fs::canonicalize(full) {
+        canon.strip_prefix(root).ok()?.to_path_buf()
+    } else {
+        return None;
+    };
+    let rel = rel_buf.as_path();
     let s = rel.to_string_lossy().replace('\\', "/");
     if s.is_empty() {
         None

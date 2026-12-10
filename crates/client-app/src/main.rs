@@ -56,6 +56,42 @@ enum ClientCommand {
     UnregisterSyncRoot,
 }
 
+/// Memindai folder lokal saat startup agar file/folder yang ditaruh sebelum aplikasi dibuka ikut diunggah.
+async fn enqueue_existing_local_files(sync_root: &Path, state_db: &StateDb) {
+    let mut stack = vec![sync_root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let fname = entry.file_name().to_string_lossy().to_string();
+            if arsipsync_common::validation::is_ignored_temp_file(&fname)
+                || fname.ends_with(".arsipsync.part")
+            {
+                continue;
+            }
+            let Ok(rel) = path.strip_prefix(sync_root) else {
+                continue;
+            };
+            let rel_str = rel.to_string_lossy().replace('\\', "/");
+            if rel_str.is_empty() {
+                continue;
+            }
+            if path.is_dir() {
+                if matches!(state_db.find_by_rel_path(&rel_str).await, Ok(None)) {
+                    let _ = state_db.enqueue_op("mkdir", &rel_str, None, None).await;
+                }
+                stack.push(path);
+            } else if path.is_file() {
+                if matches!(state_db.find_by_rel_path(&rel_str).await, Ok(None)) {
+                    let _ = state_db.enqueue_op("upload", &rel_str, None, None).await;
+                }
+            }
+        }
+    }
+}
+
 /// Menghitung hash BLAKE3 file lokal untuk menghindari unduhan ulang jika isi sudah sama.
 fn hash_local_file(path: &Path) -> Option<String> {
     let mut file = std::fs::File::open(path).ok()?;
@@ -268,6 +304,12 @@ async fn run_sync_loop(
     let (fs_tx, mut fs_rx) = mpsc::unbounded_channel();
     let _watcher = start_watcher(cfg.sync_root_path.clone(), self_tracker, fs_tx)?;
 
+    // Tarik perubahan awal dari server, lalu antrekan file lokal yang belum tercatat di server
+    if let Err(err) = engine.pull_changes().await {
+        tracing::warn!("sinkronisasi awal tertunda: {err}");
+    }
+    enqueue_existing_local_files(&cfg.sync_root_path, &state_db).await;
+
     tracing::info!("{}", status_tooltip_id(SyncStatus::Synced));
     activity.push("ArsipSync aktif dan siap menyinkronkan.".into());
 
@@ -315,9 +357,17 @@ async fn run_sync_loop(
                     let _ = state_db.enqueue_op("upload", &rel, None, None).await;
                 }
                 if !paused.load(Ordering::SeqCst) {
-                    if let Err(err) = engine.process_next_queued_op().await {
-                        tracing::warn!("antrean sync tertunda (akan dicoba ulang): {err}");
-                        activity.push(format!("Tertunda: {err}"));
+                    match engine.process_next_queued_op().await {
+                        Ok(true) => {
+                            let msg = "Perubahan lokal berhasil diunggah ke server.";
+                            tracing::info!("{msg}");
+                            activity.push(msg.into());
+                        }
+                        Ok(false) => {}
+                        Err(err) => {
+                            tracing::warn!("antrean sync tertunda (akan dicoba ulang): {err}");
+                            activity.push(format!("Tertunda: {err}"));
+                        }
                     }
                 }
             }
@@ -433,8 +483,11 @@ fn main() -> Result<()> {
                 let activity_bg = activity.clone();
                 std::thread::spawn(move || {
                     let rt = tokio::runtime::Runtime::new().expect("gagal init tokio runtime");
-                    if let Err(err) = rt.block_on(run_sync_loop(cfg, paused_bg, activity_bg, shutdown_rx)) {
+                    if let Err(err) = rt.block_on(run_sync_loop(cfg, paused_bg, activity_bg.clone(), shutdown_rx)) {
+                        let msg = format!("Sinkronisasi berhenti: {err}");
                         tracing::error!("sync loop macOS berhenti dengan error: {err:?}");
+                        activity_bg.push(msg.clone());
+                        show_user_notification("ArsipSync Perlu Login Ulang", &msg);
                     }
                 });
                 arsipsync_client::tray::run_macos_menubar_loop(

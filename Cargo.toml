@@ -26,7 +26,7 @@ clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"
 hex = "0.4"
 jsonwebtoken = "9"
-keyring = "3"
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
 notify = "6"
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
