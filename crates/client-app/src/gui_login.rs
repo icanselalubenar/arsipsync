@@ -34,7 +34,8 @@ fn default_device_name() -> String {
 }
 
 /// Menampilkan popup peringatan error bawaan OS.
-pub fn show_error_dialog(title: &str, message: &str) {
+/// Mengembalikan `true` jika pengguna memilih "Coba Lagi", atau `false` jika memilih "Batal".
+pub fn show_error_dialog(title: &str, message: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
         let safe_t = title.replace('\\', "\\\\").replace('"', "\\\"");
@@ -43,34 +44,39 @@ pub fn show_error_dialog(title: &str, message: &str) {
             .replace('"', "\\\"")
             .replace('\n', " ");
         let script = format!(
-            "display dialog \"{safe_m}\" with title \"{safe_t}\" buttons {{\"OK\"}} default button \"OK\" with icon caution"
+            "display dialog \"{safe_m}\" with title \"{safe_t}\" buttons {{\"Batal\", \"Coba Lagi\"}} default button \"Coba Lagi\" cancel button \"Batal\" with icon caution"
         );
-        let _ = std::process::Command::new("osascript")
+        return std::process::Command::new("osascript")
             .args(["-e", &script])
-            .status();
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
     }
     #[cfg(windows)]
     {
         use std::ffi::OsStr;
         use std::os::windows::ffi::OsStrExt;
         use windows::core::PCWSTR;
-        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            MessageBoxW, IDRETRY, MB_ICONWARNING, MB_RETRYCANCEL,
+        };
 
         let title_w: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
         let msg_w: Vec<u16> = OsStr::new(message).encode_wide().chain(Some(0)).collect();
         // SAFETY: Dialog Win32 standar dengan buffer UTF-16 null-terminated valid.
         unsafe {
-            let _ = MessageBoxW(
+            return MessageBoxW(
                 None,
                 PCWSTR(msg_w.as_ptr()),
                 PCWSTR(title_w.as_ptr()),
-                MB_OK | MB_ICONWARNING,
-            );
+                MB_RETRYCANCEL | MB_ICONWARNING,
+            ) == IDRETRY;
         }
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         tracing::error!("[{title}] {message}");
+        false
     }
 }
 
@@ -80,7 +86,7 @@ fn macos_prompt(prompt: &str, default_val: &str, hidden: bool) -> Option<String>
     let safe_d = default_val.replace('\\', "\\\\").replace('"', "\\\"");
     let hidden_clause = if hidden { " with hidden answer" } else { "" };
     let script = format!(
-        "text returned of (display dialog \"{safe_p}\" default answer \"{safe_d}\"{hidden_clause} with title \"Masuk ArsipSync\" buttons {{\"Batal\", \"Lanjut\"}} default button \"Lanjut\")"
+        "text returned of (display dialog \"{safe_p}\" default answer \"{safe_d}\"{hidden_clause} with title \"Masuk ArsipSync\" buttons {{\"Batal\", \"Lanjut\"}} default button \"Lanjut\" cancel button \"Batal\")"
     );
     let out = std::process::Command::new("osascript")
         .args(["-e", &script])
@@ -193,7 +199,7 @@ pub fn run_interactive_gui_login(
     initial_server: Option<&str>,
     initial_user: Option<&str>,
 ) -> Result<Option<ClientConfig>> {
-    let mut last_server = initial_server.unwrap_or("https://").to_string();
+    let mut last_server = initial_server.unwrap_or("https://arsip.icannn.my.id").to_string();
     let mut last_user = initial_user.unwrap_or("").to_string();
     let rt = tokio::runtime::Runtime::new()?;
 
@@ -205,14 +211,18 @@ pub fn run_interactive_gui_login(
         last_user = input.username.clone();
 
         if !input.server_url.starts_with("https://") {
-            show_error_dialog(
+            if !show_error_dialog(
                 "Alamat Server Tidak Valid",
-                "Alamat server wajib diawali dengan https:// (contoh: https://arsip.kantor.org).",
-            );
+                "Alamat server wajib diawali dengan https:// (contoh: https://arsip.icannn.my.id).",
+            ) {
+                return Ok(None);
+            }
             continue;
         }
         if input.username.trim().is_empty() || input.password.is_empty() {
-            show_error_dialog("Data Belum Lengkap", "Username dan kata sandi wajib diisi.");
+            if !show_error_dialog("Data Belum Lengkap", "Username dan kata sandi wajib diisi.") {
+                return Ok(None);
+            }
             continue;
         }
 
@@ -220,7 +230,9 @@ pub fn run_interactive_gui_login(
         let api = match ApiClient::new(&input.server_url) {
             Ok(a) => a,
             Err(e) => {
-                show_error_dialog("Alamat Server Bermasalah", &e.to_string());
+                if !show_error_dialog("Alamat Server Bermasalah", &e.to_string()) {
+                    return Ok(None);
+                }
                 continue;
             }
         };
@@ -261,7 +273,9 @@ pub fn run_interactive_gui_login(
                 return Ok(Some(cfg));
             }
             Err(err) => {
-                show_error_dialog("Gagal Masuk ArsipSync", &err.to_string());
+                if !show_error_dialog("Gagal Masuk ArsipSync", &err.to_string()) {
+                    return Ok(None);
+                }
             }
         }
     }
